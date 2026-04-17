@@ -4,6 +4,23 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
+type Feature = {
+  id: string;
+  name: string;
+  type: string;
+  pageUrl: string;
+  description: string;
+  navigatesTo?: string | null;
+  interactions: { kind: string; label: string; inputType?: string; placeholder?: string }[];
+};
+
+type PageMap = {
+  url: string;
+  title: string;
+  headings: string[];
+  screenshotPath: string | null;
+};
+
 type Project = {
   id: string;
   name: string;
@@ -12,9 +29,12 @@ type Project = {
   discoveryProgress: number;
   discoveryTotal: number;
   discoveryError: string | null;
+  discoveryPhase: string | null;
   username: string | null;
   loginUrl: string | null;
   hasCredentials: number;
+  pageMap: string | null;
+  featureInventory: string | null;
   createdAt: string;
 };
 
@@ -160,14 +180,10 @@ export default function ProjectPage() {
         {discovering && (
           <div className="mt-4">
             <div className="mb-1 flex items-center justify-between text-xs text-[color:var(--muted-foreground)]">
-              <span>
-                {project?.discoveryTotal && project.discoveryTotal > 0
-                  ? `Generating tests: ${project.discoveryProgress} / ${project.discoveryTotal}`
-                  : "Crawling pages and asking Codex for test proposals…"}
-              </span>
+              <span>{phaseLabel(project)}</span>
               {project?.discoveryTotal ? (
                 <span>
-                  {Math.round((project.discoveryProgress / project.discoveryTotal) * 100)}%
+                  {project.discoveryProgress}/{project.discoveryTotal}
                 </span>
               ) : null}
             </div>
@@ -191,6 +207,8 @@ export default function ProjectPage() {
           </div>
         )}
       </header>
+
+      <FeatureInventorySection project={project} />
 
       <section className="flex-1 px-8 py-6">
         <div className="mb-4 flex items-center gap-3">
@@ -324,4 +342,132 @@ export default function ProjectPage() {
       )}
     </div>
   );
+}
+
+function phaseLabel(project: Project | null): string {
+  if (!project) return "Starting…";
+  switch (project.discoveryPhase) {
+    case "authenticating":
+      return "Logging in…";
+    case "mapping":
+      return project.discoveryTotal
+        ? `Mapping pages: ${project.discoveryProgress}/${project.discoveryTotal}`
+        : "Mapping pages…";
+    case "extracting_features":
+      return "Extracting feature inventory…";
+    case "generating_tests":
+      return project.discoveryTotal
+        ? `Generating tests: ${project.discoveryProgress}/${project.discoveryTotal}`
+        : "Generating tests…";
+    default:
+      return "Preparing discovery…";
+  }
+}
+
+const FEATURE_TYPE_BADGE: Record<string, string> = {
+  auth_form: "bg-sky-500/15 text-sky-300 border-sky-500/30",
+  crud_form: "bg-violet-500/15 text-violet-300 border-violet-500/30",
+  navigation: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
+  primary_action: "bg-amber-500/15 text-amber-300 border-amber-500/30",
+  display: "bg-zinc-500/15 text-zinc-300 border-zinc-500/30",
+  filter: "bg-cyan-500/15 text-cyan-300 border-cyan-500/30",
+  search: "bg-pink-500/15 text-pink-300 border-pink-500/30",
+  setting: "bg-orange-500/15 text-orange-300 border-orange-500/30",
+};
+
+function FeatureInventorySection({ project }: { project: Project | null }) {
+  const [expanded, setExpanded] = useState(false);
+  if (!project) return null;
+  const features = safeParseFeatures(project.featureInventory);
+  const pages = safeParsePages(project.pageMap);
+  if (features.length === 0 && pages.length === 0) return null;
+
+  return (
+    <section className="border-b border-[color:var(--border)] px-8 py-4">
+      <button
+        onClick={() => setExpanded((v) => !v)}
+        className="flex w-full items-center justify-between text-left"
+      >
+        <div className="flex items-center gap-4 text-sm">
+          <span className="font-semibold">Discovered inventory</span>
+          <span className="text-[color:var(--muted-foreground)]">
+            {pages.length} page{pages.length === 1 ? "" : "s"} · {features.length} feature{features.length === 1 ? "" : "s"}
+          </span>
+        </div>
+        <svg
+          className={`h-4 w-4 transition-transform ${expanded ? "rotate-180" : ""}`}
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+        >
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      </button>
+
+      {expanded && (
+        <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+          {features.map((f) => (
+            <div
+              key={f.id}
+              className="rounded-md border border-[color:var(--border)] bg-[color:var(--muted)]/40 p-3"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="truncate text-sm font-semibold">{f.name}</span>
+                    <span
+                      className={`rounded-full border px-2 py-0.5 text-[10px] uppercase tracking-wider ${
+                        FEATURE_TYPE_BADGE[f.type] ??
+                        "border-[color:var(--border)] text-[color:var(--muted-foreground)]"
+                      }`}
+                    >
+                      {f.type.replace(/_/g, " ")}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-xs text-[color:var(--muted-foreground)] truncate">
+                    <code className="rounded bg-black/30 px-1">{f.id}</code> · {f.pageUrl}
+                  </p>
+                </div>
+              </div>
+              <p className="mt-2 text-xs text-[color:var(--foreground)]/80">{f.description}</p>
+              {f.interactions.length > 0 && (
+                <ul className="mt-2 space-y-0.5 text-[11px] font-mono text-[color:var(--muted-foreground)]">
+                  {f.interactions.slice(0, 6).map((i, idx) => (
+                    <li key={idx}>
+                      <span className="text-[color:var(--accent)]">{i.kind}</span> &quot;{i.label}&quot;
+                      {i.inputType ? <span> [{i.inputType}]</span> : null}
+                    </li>
+                  ))}
+                  {f.interactions.length > 6 && (
+                    <li className="italic">+ {f.interactions.length - 6} more</li>
+                  )}
+                </ul>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function safeParseFeatures(s: string | null): Feature[] {
+  if (!s) return [];
+  try {
+    const v = JSON.parse(s);
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
+}
+
+function safeParsePages(s: string | null): PageMap[] {
+  if (!s) return [];
+  try {
+    const v = JSON.parse(s);
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
 }

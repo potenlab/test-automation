@@ -102,6 +102,15 @@ function migrate(db: Database.Database) {
   if (!existingProjCols.has("hasCredentials")) {
     db.exec("ALTER TABLE projects ADD COLUMN hasCredentials INTEGER NOT NULL DEFAULT 0");
   }
+  if (!existingProjCols.has("pageMap")) {
+    db.exec("ALTER TABLE projects ADD COLUMN pageMap TEXT");
+  }
+  if (!existingProjCols.has("featureInventory")) {
+    db.exec("ALTER TABLE projects ADD COLUMN featureInventory TEXT");
+  }
+  if (!existingProjCols.has("discoveryPhase")) {
+    db.exec("ALTER TABLE projects ADD COLUMN discoveryPhase TEXT");
+  }
 
   // Backfill orphan tests into a default project
   const orphans = db
@@ -133,6 +142,9 @@ export type ProjectRow = {
   username: string | null;
   loginUrl: string | null;
   hasCredentials: number;
+  pageMap: string | null;
+  featureInventory: string | null;
+  discoveryPhase: string | null;
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;

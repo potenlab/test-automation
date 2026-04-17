@@ -7,7 +7,11 @@ import {
   type TestRow,
 } from "./db";
 
-export function listProjects(): (ProjectRow & { testCount: number })[] {
+export function listProjects(): (ProjectRow & {
+  testCount: number;
+  pageCount: number;
+  featureCount: number;
+})[] {
   const db = getDb();
   const projects = db
     .prepare("SELECT * FROM projects ORDER BY createdAt DESC")
@@ -16,7 +20,19 @@ export function listProjects(): (ProjectRow & { testCount: number })[] {
   return projects.map((p) => ({
     ...p,
     testCount: (countStmt.get(p.id) as { c: number }).c,
+    pageCount: safeLen(p.pageMap),
+    featureCount: safeLen(p.featureInventory),
   }));
+}
+
+function safeLen(jsonText: string | null): number {
+  if (!jsonText) return 0;
+  try {
+    const parsed = JSON.parse(jsonText);
+    return Array.isArray(parsed) ? parsed.length : 0;
+  } catch {
+    return 0;
+  }
 }
 
 export function getProject(id: string): ProjectRow | null {
@@ -39,13 +55,16 @@ export function createProject(input: { name: string; baseUrl: string }): Project
     username: null,
     loginUrl: null,
     hasCredentials: 0,
+    pageMap: null,
+    featureInventory: null,
+    discoveryPhase: null,
     createdAt: new Date().toISOString(),
     startedAt: null,
     finishedAt: null,
   };
   db.prepare(
-    `INSERT INTO projects (id, name, baseUrl, discoveryStatus, discoveryProgress, discoveryTotal, discoveryError, username, loginUrl, hasCredentials, createdAt, startedAt, finishedAt)
-     VALUES (@id, @name, @baseUrl, @discoveryStatus, @discoveryProgress, @discoveryTotal, @discoveryError, @username, @loginUrl, @hasCredentials, @createdAt, @startedAt, @finishedAt)`,
+    `INSERT INTO projects (id, name, baseUrl, discoveryStatus, discoveryProgress, discoveryTotal, discoveryError, username, loginUrl, hasCredentials, pageMap, featureInventory, discoveryPhase, createdAt, startedAt, finishedAt)
+     VALUES (@id, @name, @baseUrl, @discoveryStatus, @discoveryProgress, @discoveryTotal, @discoveryError, @username, @loginUrl, @hasCredentials, @pageMap, @featureInventory, @discoveryPhase, @createdAt, @startedAt, @finishedAt)`,
   ).run(row);
   return row;
 }
